@@ -21,14 +21,15 @@
     return json({ docs: [], totalDocs: 0, limit: 0, page: 1, totalPages: 0, hasNextPage: false, hasPrevPage: false })
   }
 })()
-</script><script>// Prepínač verzie produktu (len prototyp): „Text" = ako je na webe, „Co lze sjednat" = záložky
-// z api-data/variants.json (variants.mjs). Adresa s ?verze=sjednat alebo ?verze=text otvorí danú verziu.
+</script><script>// Prepínač verzie produktu (len prototyp): malé tlačidlo v ľavom dolnom rohu, po kliknutí zoznam
+// verzií stránky z api-data/variants.json (variants.mjs). Prvá verzia je stránka, ako je na webe.
+// Adresa s ?verze=<kľúč> otvorí danú verziu (sjednat, nalepka-a, ...).
 ;(() => {
   const B = '/allrisk-web-prototyp'
   const KEY = 'prototyp-verze'
   const asked = new URLSearchParams(location.search).get('verze')
-  if (asked) sessionStorage.setItem(KEY, asked === 'sjednat' ? 'sjednat' : 'text')
-  const on = () => sessionStorage.getItem(KEY) === 'sjednat'
+  if (asked) sessionStorage.setItem(KEY, asked)
+  const chosen = () => sessionStorage.getItem(KEY) || 'text'
 
   const shimFetch = window.fetch
   let variants
@@ -37,9 +38,10 @@
 
   const originals = new Map()
   const withVariant = (doc, v) => {
-    if (!doc?.content || !v.content[doc.id]) return doc
+    const own = doc?.content && v.content[doc.id]
+    if (!own) return doc
     if (!originals.has(String(doc.id))) originals.set(String(doc.id), doc.content)
-    return { ...doc, content: on() ? v.content[doc.id] : originals.get(String(doc.id)) }
+    return { ...doc, content: own[chosen()] ?? originals.get(String(doc.id)) }
   }
 
   window.fetch = async (input, init) => {
@@ -70,33 +72,58 @@
     const [c, v] = [queryClient(), await load()]
     if (!c) return location.reload()
     for (const q of c.getQueryCache().findAll({ queryKey: ['allrisk', 'product'] })) c.setQueryData(q.queryKey, (d) => withVariant(d, v))
+    open(false)
     draw()
   }
 
   const box = document.createElement('div')
-  box.setAttribute('role', 'group')
-  box.setAttribute('aria-label', 'Verze stránky (jen v prototypu)')
-  box.innerHTML = `<style>
-    #proto-verze{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:4px;padding:6px;border-radius:14px;background:#0a1650;box-shadow:0 10px 30px rgb(10 22 80/.35);font:600 14px/1 Inter,system-ui,sans-serif;white-space:nowrap;max-width:calc(100vw - 24px)}
-    #proto-verze[hidden]{display:none}
-    #proto-verze span{padding:0 10px;color:#b9c7ff;font-weight:500}
-    #proto-verze button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:transparent;color:#fff;font:inherit;cursor:pointer}
-    #proto-verze button:hover{background:rgb(255 255 255/.12)}
-    #proto-verze button[aria-pressed=true]{background:#fff;color:#0046c8}
-    #proto-verze button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-    @media(max-width:480px){#proto-verze span{display:none}}
-  </style><span>Verze</span><button type="button" data-v="text">Text</button><button type="button" data-v="sjednat">Co lze sjednat</button>`
   box.id = 'proto-verze'
   box.hidden = true
-  box.addEventListener('click', (e) => {
+  box.innerHTML = `<style>
+    #proto-verze{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:60;font:500 12px/1.2 Inter,system-ui,sans-serif}
+    #proto-verze[hidden]{display:none}
+    #proto-verze .pv-toggle{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid rgb(10 22 80/.12);border-radius:999px;background:rgb(255 255 255/.85);backdrop-filter:blur(6px);color:#40506e;font:inherit;cursor:pointer;opacity:.7;box-shadow:0 2px 8px rgb(10 22 80/.08);transition:opacity .2s}
+    #proto-verze .pv-toggle:hover,#proto-verze.open .pv-toggle{opacity:1}
+    #proto-verze .pv-toggle b{font-weight:600;color:#0a1650;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #proto-verze .pv-dot{width:7px;height:7px;border-radius:50%;background:#0046c8}
+    #proto-verze .pv-list{position:absolute;left:0;bottom:calc(100% + 6px);display:none;flex-direction:column;min-width:220px;padding:4px;border-radius:12px;background:#fff;border:1px solid rgb(10 22 80/.1);box-shadow:0 10px 30px rgb(10 22 80/.18)}
+    #proto-verze.open .pv-list{display:flex}
+    #proto-verze .pv-list p{margin:0;padding:6px 10px 4px;color:#7a869e;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+    #proto-verze .pv-list button{display:block;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:#0a1650;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+    #proto-verze .pv-list button:hover{background:#eef3fd}
+    #proto-verze .pv-list button[aria-pressed=true]{background:#0046c8;color:#fff;font-weight:600}
+    #proto-verze button:focus-visible{outline:2px solid #0046c8;outline-offset:2px}
+  </style><div class="pv-list" role="group" aria-label="Verze stránky (jen v prototypu)"><p>Verze stránky</p></div><button type="button" class="pv-toggle" aria-expanded="false"><span class="pv-dot"></span>Verze <b></b></button>`
+  const list = box.querySelector('.pv-list')
+  const toggle = box.querySelector('.pv-toggle')
+  const open = (on) => {
+    box.classList.toggle('open', on)
+    toggle.setAttribute('aria-expanded', String(on))
+  }
+  toggle.addEventListener('click', () => open(!box.classList.contains('open')))
+  list.addEventListener('click', (e) => {
     const v = e.target.closest('button')?.dataset.v
     if (v) set(v)
   })
+  document.addEventListener('click', (e) => { if (!box.contains(e.target)) open(false) })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false) })
+
   const draw = async () => {
     const v = await load()
-    const p = location.pathname.replace(B, '').replace(/\/$/, '')
-    box.hidden = !v.paths[p]
-    for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String((b.dataset.v === 'sjednat') === on()))
+    const page = v.paths[location.pathname.replace(B, '').replace(/\/$/, '')]
+    box.hidden = !page
+    if (!page) return open(false)
+    const current = page.versions.find((x) => x.key === chosen()) ?? page.versions[0]
+    toggle.querySelector('b').textContent = current.label
+    list.querySelectorAll('button').forEach((b) => b.remove())
+    for (const x of page.versions) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.dataset.v = x.key
+      b.textContent = x.label
+      b.setAttribute('aria-pressed', String(x.key === current.key))
+      list.append(b)
+    }
   }
   const start = () => {
     document.body.append(box)
@@ -133,8 +160,8 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script type="module" crossorigin src="/allrisk-web-prototyp/assets/index-Bqy6bxkx.js"></script>
-    <link rel="stylesheet" crossorigin href="/allrisk-web-prototyp/assets/index-BoZj4rRg.css">
+    <script type="module" crossorigin src="/allrisk-web-prototyp/assets/index-sgMmiyeP.js"></script>
+    <link rel="stylesheet" crossorigin href="/allrisk-web-prototyp/assets/index-BtDsGTPM.css">
   </head>
   <body>
     <div id="root"></div>
