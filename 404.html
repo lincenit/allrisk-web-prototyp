@@ -28,12 +28,14 @@
   const B = '/allrisk-web-prototyp'
   const KEY = 'prototyp-verze'
   const asked = new URLSearchParams(location.search).get('verze')
+  // Bez ?verze sa stránka otvorí na svojej predvolenej verzii (2026-12-10, používateľ), voľba z minulej návštevy neplatí.
   if (asked) sessionStorage.setItem(KEY, asked)
+  else sessionStorage.removeItem(KEY)
   const chosen = () => sessionStorage.getItem(KEY) || 'text'
 
   const shimFetch = window.fetch
   let variants
-  const load = () => (variants ||= shimFetch(`${B}/api-data/variants.json`).then((r) => r.json()).catch(() => ({ paths: {}, content: {} })))
+  const load = () => (variants ||= shimFetch(`${B}/api-data/variants.json`, { cache: 'no-cache' }).then((r) => r.json()).catch(() => ({ paths: {}, content: {} })))
   load()
 
   // Obsah vložený prepínačom obíde `unwrap`, tak ho vysádza sám, rovnako ako `typeset` v @allrisk/ui.
