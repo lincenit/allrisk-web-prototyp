@@ -36,21 +36,33 @@
   const load = () => (variants ||= shimFetch(`${B}/api-data/variants.json`).then((r) => r.json()).catch(() => ({ paths: {}, content: {} })))
   load()
 
+  // Obsah vložený prepínačom obíde `unwrap`, tak ho vysádza sám, rovnako ako `typeset` v @allrisk/ui.
+  const typeset = (t) => t
+    .replace(/(?<=^|[\s\u00a0(„"'])([kKsSvVzZoOuUaAiI]) (?=\S)/g, '$1\u00a0')
+    .replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0')
+    .replace(/(\d) (?=(?:m²|m2|m³|m|ha|Kč|CZK|€|EUR|\$|USD|%|kW|kWh)(?![\p{L}\d]))/gu, '$1\u00a0')
+  const typesetDeep = (v) => typeof v === 'string' ? (v.includes(' ') ? typeset(v) : v)
+    : Array.isArray(v) ? v.map(typesetDeep)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typesetDeep(x)])) : v
   const originals = new Map()
-  const withVariant = (doc, v) => {
-    const own = doc?.content && v.content[doc.id]
+  // Stránky a produkty majú vlastné číslovanie: stránka je v variants.json pod `pages:<id>`.
+  const withVariant = (doc, v, page) => {
+    const id = page ? `pages:${doc?.id}` : String(doc?.id)
+    const own = doc?.content && v.content[id]
     if (!own) return doc
-    if (!originals.has(String(doc.id))) originals.set(String(doc.id), doc.content)
-    return { ...doc, content: own[chosen()] ?? originals.get(String(doc.id)) }
+    if (!originals.has(id)) originals.set(id, doc.content)
+    // A page may open on a version of its own (`defaults`), not on the page as it is.
+    return { ...doc, content: typesetDeep(own[chosen()] ?? own[v.defaults?.[id]] ?? originals.get(id)) }
   }
 
   window.fetch = async (input, init) => {
     const res = await shimFetch(input, init)
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const url = new URL(raw, location.href)
-    if (url.origin !== location.origin || !url.pathname.startsWith('/api/allrisk-products')) return res
+    const page = url.pathname.startsWith('/api/allrisk-pages')
+    if (url.origin !== location.origin || !(page || url.pathname.startsWith('/api/allrisk-products'))) return res
     const [body, v] = [await res.json(), await load()]
-    const out = body.docs ? { ...body, docs: body.docs.map((d) => withVariant(d, v)) } : withVariant(body, v)
+    const out = body.docs ? { ...body, docs: body.docs.map((d) => withVariant(d, v, page)) } : withVariant(body, v, page)
     return new Response(JSON.stringify(out), { status: res.status, headers: { 'content-type': 'application/json' } })
   }
 
@@ -72,6 +84,7 @@
     const [c, v] = [queryClient(), await load()]
     if (!c) return location.reload()
     for (const q of c.getQueryCache().findAll({ queryKey: ['allrisk', 'product'] })) c.setQueryData(q.queryKey, (d) => withVariant(d, v))
+    for (const q of c.getQueryCache().findAll({ queryKey: ['allrisk', 'page'] })) c.setQueryData(q.queryKey, (d) => withVariant(d, v, true))
     open(false)
     draw()
   }
@@ -160,8 +173,8 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script type="module" crossorigin src="/allrisk-web-prototyp/assets/index-D8hvGNkt.js"></script>
-    <link rel="stylesheet" crossorigin href="/allrisk-web-prototyp/assets/index-DYsHgsj8.css">
+    <script type="module" crossorigin src="/allrisk-web-prototyp/assets/index-CQC-tAAI.js"></script>
+    <link rel="stylesheet" crossorigin href="/allrisk-web-prototyp/assets/index-DW3bIyVn.css">
   </head>
   <body>
     <div id="root"></div>
